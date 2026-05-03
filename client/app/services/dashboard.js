@@ -176,6 +176,9 @@ const DashboardService = {
   favorite: ({ id }) => axios.post(`api/dashboards/${id}/favorite`),
   unfavorite: ({ id }) => axios.delete(`api/dashboards/${id}/favorite`),
   fork: ({ id }) => axios.post(`api/dashboards/${id}/fork`, { id }).then(transformResponse),
+  getUserDefaults: ({ id }) => axios.get(`api/dashboards/${id}/defaults`),
+  saveUserDefaults: ({ id, parameters }) => axios.post(`api/dashboards/${id}/defaults`, parameters),
+  clearUserDefaults: ({ id }) => axios.delete(`api/dashboards/${id}/defaults`),
 };
 
 _.extend(Dashboard, DashboardService);
@@ -187,7 +190,7 @@ Dashboard.prototype.canEdit = function canEdit() {
   return policy.canEdit(this);
 };
 
-Dashboard.prototype.getParametersDefs = function getParametersDefs() {
+Dashboard.prototype.getParametersDefs = function getParametersDefs(additionalDefaults = {}) {
   const globalParams = {};
   const queryParams = location.search;
   _.each(this.widgets, (widget) => {
@@ -213,18 +216,25 @@ Dashboard.prototype.getParametersDefs = function getParametersDefs() {
         });
     }
   });
+
+  const urlParamNames = _.keys(queryParams).filter((key) => key.startsWith("p_"));
+  const hasUrlParam = (paramName) => urlParamNames.includes(`p_${paramName}`);
+
   const mergedValues = {
     ..._.mapValues(globalParams, (p) => p.value),
     ...Object.fromEntries((this.options.parameters || []).map((param) => [param.name, param.value])),
+    ..._.mapValues(additionalDefaults, (value, name) => (hasUrlParam(name) ? undefined : value)),
   };
+
   const resultingGlobalParams = _.values(
     _.each(globalParams, (param) => {
-      param.setValue(mergedValues[param.name]); // apply merged value
-      param.fromUrlParams(queryParams); // allow param-specific parsing logic
+      if (mergedValues[param.name] !== undefined) {
+        param.setValue(mergedValues[param.name]);
+      }
+      param.fromUrlParams(queryParams);
     })
   );
 
-  // order dashboard params using paramOrder
   return _.sortBy(resultingGlobalParams, (param) =>
     _.includes(this.options.globalParamOrder, param.name)
       ? _.indexOf(this.options.globalParamOrder, param.name)

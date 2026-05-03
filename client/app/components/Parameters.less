@@ -114,3 +114,31 @@
     }
   }
 }
+
+.parameter-defaults-actions {
+  margin-top: 10px;
+  padding-top: 10px;
+  border-top: 1px solid #e8e8e8;
+
+  .btn {
+    font-size: 12px;
+    height: 28px;
+    padding: 0 10px;
+    transition: all 0.2s ease;
+
+    &:hover,
+    &:focus {
+      background-color: #f0f0f0;
+      border-color: #d9d9d9;
+    }
+
+    i {
+      font-size: 11px;
+    }
+  }
+
+  // Align buttons with parameter controls on desktop
+  @media (min-width: 768px) {
+    margin-left: 4px;
+  }
+}
