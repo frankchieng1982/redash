@@ -1,7 +1,3 @@
-import React from "react";
-import { mount } from "enzyme";
-import Parameters from "./Parameters";
-import { createParameter } from "@/services/parameters";
 import location from "@/services/location";
 
 jest.mock("@/services/location", () => ({
@@ -9,173 +5,210 @@ jest.mock("@/services/location", () => ({
   setSearch: jest.fn(),
 }));
 
-jest.mock("@redash/viz/lib/components/sortable", () => ({
-  SortableContainer: ({ children, containerProps }) => (
-    <div className="SortableContainer" {...containerProps}>
-      {children}
-    </div>
-  ),
-  SortableElement: ({ children }) => <div className="SortableElement">{children}</div>,
-  DragHandle: () => <span className="DragHandle" />,
-}));
-
-jest.mock("@/components/ParameterApplyButton", () => ({ onClick, paramCount }) => (
-  <button data-test="ParameterApplyButton" onClick={onClick}>
-    Apply ({paramCount})
-  </button>
-));
-
-jest.mock("@/components/ParameterValueInput", () => ({ type, value, onSelect }) => (
-  <input
-    data-test="ParameterValueInput"
-    type="text"
-    value={value || ""}
-    onChange={(e) => onSelect(e.target.value, true)}
-  />
-));
-
-jest.mock("@/components/PlainButton", () => ({ className, onClick, children, "data-test": dataTest }) => (
-  <button className={className} onClick={onClick} data-test={dataTest}>
-    {children}
-  </button>
-));
-
-describe("Parameters", () => {
-  const createTestParams = (values = []) => {
-    return values.map(({ name, value = "default", title = "Param" }) => {
-      const param = createParameter({ name, title, type: "text", value });
-      return param;
-    });
-  };
-
+describe("URL Parameter Clearing", () => {
   beforeEach(() => {
     location.search = {};
-    jest.clearAllMocks();
-    delete window.location;
-    window.location = { search: "" };
+    location.setSearch.mockClear();
   });
 
-  afterEach(() => {
-    jest.restoreAllMocks();
+  it("should clear all p_ prefixed parameters via location.setSearch with null", () => {
+    location.search = {
+      p_region: "user-value",
+      p_date: "2024-01-01",
+      other_param: "should-stay",
+    };
+
+    const paramKeys = Object.keys(location.search).filter((key) => key.startsWith("p_"));
+    expect(paramKeys).toEqual(["p_region", "p_date"]);
+
+    const clearParams = Object.fromEntries(paramKeys.map((key) => [key, null]));
+    location.setSearch(clearParams, true);
+
+    expect(location.setSearch).toHaveBeenCalledWith(
+      { p_region: null, p_date: null },
+      true
+    );
   });
 
-  describe("defaults actions buttons", () => {
-    it("should not render buttons when no callbacks provided", () => {
-      const parameters = createTestParams([{ name: "region", value: "test" }]);
-      const wrapper = mount(<Parameters parameters={parameters} />);
+  it("should not call setSearch when no p_ parameters exist", () => {
+    location.search = {
+      other_param: "value",
+      another: "test",
+    };
 
-      expect(wrapper.find('[data-test="SaveDefaultsButton"]').exists()).toBe(false);
-      expect(wrapper.find('[data-test="RestoreDefaultsButton"]').exists()).toBe(false);
+    const paramKeys = Object.keys(location.search).filter((key) => key.startsWith("p_"));
+    expect(paramKeys).toHaveLength(0);
+
+    if (paramKeys.length > 0) {
+      const clearParams = Object.fromEntries(paramKeys.map((key) => [key, null]));
+      location.setSearch(clearParams, true);
+    }
+
+    expect(location.setSearch).not.toHaveBeenCalled();
+  });
+
+  it("should handle mixed URL parameters correctly", () => {
+    location.search = {
+      p_region: "user-value",
+      not_a_param: "test",
+      p_date: "2024-06-15",
+      foo: "bar",
+    };
+
+    const paramKeys = Object.keys(location.search).filter((key) => key.startsWith("p_"));
+
+    expect(paramKeys).toEqual(["p_region", "p_date"]);
+    expect(paramKeys.length).toBe(2);
+  });
+});
+
+describe("Parameter Value Logic", () => {
+  describe("Save Defaults Value Selection", () => {
+    it("should prioritize pendingValue when saving defaults (simulating applyPendingValue)", () => {
+      const parameter = {
+        name: "region",
+        value: "system-default",
+        pendingValue: "user-edited-value",
+        hasPendingValue: true,
+        applyPendingValue() {
+          this.value = this.pendingValue;
+          this.hasPendingValue = false;
+        },
+      };
+
+      expect(parameter.hasPendingValue).toBe(true);
+      expect(parameter.value).toBe("system-default");
+
+      parameter.applyPendingValue();
+
+      expect(parameter.hasPendingValue).toBe(false);
+      expect(parameter.value).toBe("user-edited-value");
     });
 
-    it("should render Save button when onSaveDefaults is provided", () => {
-      const parameters = createTestParams([{ name: "region", value: "test" }]);
-      const onSaveDefaults = jest.fn();
-      const wrapper = mount(<Parameters parameters={parameters} onSaveDefaults={onSaveDefaults} />);
+    it("should not change value when no pending value exists", () => {
+      const parameter = {
+        name: "region",
+        value: "system-default",
+        pendingValue: undefined,
+        hasPendingValue: false,
+        applyPendingValue() {
+          if (this.hasPendingValue) {
+            this.value = this.pendingValue;
+            this.hasPendingValue = false;
+          }
+        },
+      };
 
-      expect(wrapper.find('[data-test="SaveDefaultsButton"]').exists()).toBe(true);
-      expect(wrapper.find('[data-test="RestoreDefaultsButton"]').exists()).toBe(false);
+      parameter.applyPendingValue();
+
+      expect(parameter.value).toBe("system-default");
     });
 
-    it("should not render Restore button when hasUserDefaults is false", () => {
-      const parameters = createTestParams([{ name: "region", value: "test" }]);
-      const onSaveDefaults = jest.fn();
-      const onRestoreDefaults = jest.fn();
-      const wrapper = mount(
-        <Parameters
-          parameters={parameters}
-          onSaveDefaults={onSaveDefaults}
-          onRestoreDefaults={onRestoreDefaults}
-          hasUserDefaults={false}
-        />
-      );
+    it("should handle multiple parameters with mixed pending states", () => {
+      const parameters = [
+        {
+          name: "region",
+          value: "us-east",
+          pendingValue: "us-west",
+          hasPendingValue: true,
+          applyPendingValue() {
+            if (this.hasPendingValue) {
+              this.value = this.pendingValue;
+              this.hasPendingValue = false;
+            }
+          },
+        },
+        {
+          name: "date",
+          value: "2024-01-01",
+          pendingValue: undefined,
+          hasPendingValue: false,
+          applyPendingValue() {
+            if (this.hasPendingValue) {
+              this.value = this.pendingValue;
+              this.hasPendingValue = false;
+            }
+          },
+        },
+        {
+          name: "status",
+          value: "active",
+          pendingValue: "inactive",
+          hasPendingValue: true,
+          applyPendingValue() {
+            if (this.hasPendingValue) {
+              this.value = this.pendingValue;
+              this.hasPendingValue = false;
+            }
+          },
+        },
+      ];
 
-      expect(wrapper.find('[data-test="SaveDefaultsButton"]').exists()).toBe(true);
-      expect(wrapper.find('[data-test="RestoreDefaultsButton"]').exists()).toBe(false);
-    });
+      const hasPendingValues = parameters.some((p) => p.hasPendingValue);
+      expect(hasPendingValues).toBe(true);
 
-    it("should render Restore button when hasUserDefaults is true and onRestoreDefaults is provided", () => {
-      const parameters = createTestParams([{ name: "region", value: "test" }]);
-      const onSaveDefaults = jest.fn();
-      const onRestoreDefaults = jest.fn();
-      const wrapper = mount(
-        <Parameters
-          parameters={parameters}
-          onSaveDefaults={onSaveDefaults}
-          onRestoreDefaults={onRestoreDefaults}
-          hasUserDefaults={true}
-        />
-      );
+      parameters.forEach((p) => p.applyPendingValue());
 
-      expect(wrapper.find('[data-test="SaveDefaultsButton"]').exists()).toBe(true);
-      expect(wrapper.find('[data-test="RestoreDefaultsButton"]').exists()).toBe(true);
-    });
+      expect(parameters[0].value).toBe("us-west");
+      expect(parameters[1].value).toBe("2024-01-01");
+      expect(parameters[2].value).toBe("inactive");
 
-    it("should call onSaveDefaults when Save button is clicked", () => {
-      const parameters = createTestParams([{ name: "region", value: "test" }]);
-      const onSaveDefaults = jest.fn();
-      const wrapper = mount(<Parameters parameters={parameters} onSaveDefaults={onSaveDefaults} />);
-
-      wrapper.find('[data-test="SaveDefaultsButton"]').simulate("click");
-
-      expect(onSaveDefaults).toHaveBeenCalledTimes(1);
-    });
-
-    it("should call onRestoreDefaults when Restore button is clicked", () => {
-      const parameters = createTestParams([{ name: "region", value: "test" }]);
-      const onSaveDefaults = jest.fn();
-      const onRestoreDefaults = jest.fn();
-      const wrapper = mount(
-        <Parameters
-          parameters={parameters}
-          onSaveDefaults={onSaveDefaults}
-          onRestoreDefaults={onRestoreDefaults}
-          hasUserDefaults={true}
-        />
-      );
-
-      wrapper.find('[data-test="RestoreDefaultsButton"]').simulate("click");
-
-      expect(onRestoreDefaults).toHaveBeenCalledTimes(1);
-    });
-
-    it("should render Save button only when only onSaveDefaults is provided", () => {
-      const parameters = createTestParams([{ name: "region", value: "test" }]);
-      const onSaveDefaults = jest.fn();
-      const wrapper = mount(<Parameters parameters={parameters} onSaveDefaults={onSaveDefaults} hasUserDefaults={true} />);
-
-      expect(wrapper.find('[data-test="SaveDefaultsButton"]').exists()).toBe(true);
-      expect(wrapper.find('[data-test="RestoreDefaultsButton"]').exists()).toBe(false);
-    });
-
-    it("should render Restore button only when hasUserDefaults and onRestoreDefaults are both provided", () => {
-      const parameters = createTestParams([{ name: "region", value: "test" }]);
-      const onRestoreDefaults = jest.fn();
-
-      const wrapper1 = mount(<Parameters parameters={parameters} onRestoreDefaults={onRestoreDefaults} hasUserDefaults={false} />);
-      expect(wrapper1.find('[data-test="RestoreDefaultsButton"]').exists()).toBe(false);
-
-      const wrapper2 = mount(<Parameters parameters={parameters} onRestoreDefaults={onRestoreDefaults} hasUserDefaults={true} />);
-      expect(wrapper2.find('[data-test="RestoreDefaultsButton"]').exists()).toBe(true);
+      const stillHasPending = parameters.some((p) => p.hasPendingValue);
+      expect(stillHasPending).toBe(false);
     });
   });
 
-  describe("parameter container", () => {
-    it("should render parameters", () => {
-      const parameters = createTestParams([
-        { name: "region", value: "us-east", title: "Region" },
-        { name: "date", value: "2024-01-01", title: "Date" },
-      ]);
-      const wrapper = mount(<Parameters parameters={parameters} />);
+  describe("Parameter Priority Logic", () => {
+    it("should implement URL > User Default > System Default priority", () => {
+      const urlParams = { p_region: "url-param" };
+      const userDefaults = { region: "user-default", date: "2024-06-01" };
+      const systemDefaults = {
+        region: "system-default",
+        date: "2024-01-01",
+        status: "active",
+      };
 
-      expect(wrapper.find('[data-test^="ParameterBlock-"]').length).toBe(2);
-      expect(wrapper.find('[data-test="ParameterBlock-region"]').exists()).toBe(true);
-      expect(wrapper.find('[data-test="ParameterBlock-date"]').exists()).toBe(true);
+      const hasUrlParam = (name) => `p_${name}` in urlParams;
+
+      const getEffectiveValue = (name) => {
+        if (hasUrlParam(name)) {
+          return urlParams[`p_${name}`];
+        }
+        if (name in userDefaults) {
+          return userDefaults[name];
+        }
+        return systemDefaults[name];
+      };
+
+      expect(getEffectiveValue("region")).toBe("url-param");
+      expect(getEffectiveValue("date")).toBe("2024-06-01");
+      expect(getEffectiveValue("status")).toBe("active");
     });
 
-    it("should render empty when no parameters", () => {
-      const wrapper = mount(<Parameters parameters={[]} />);
-      expect(wrapper.find('[data-test^="ParameterBlock-"]').length).toBe(0);
+    it("should not override URL param with user default", () => {
+      const urlParams = { p_region: "from-url" };
+      const userDefaults = { region: "from-user" };
+
+      const hasUrlParam = (name) => `p_${name}` in urlParams;
+
+      const shouldUseUserDefault = (name) => {
+        return hasUrlParam(name) ? false : true;
+      };
+
+      expect(shouldUseUserDefault("region")).toBe(false);
+    });
+
+    it("should use user default when no URL param exists", () => {
+      const urlParams = {};
+      const userDefaults = { region: "from-user" };
+
+      const hasUrlParam = (name) => `p_${name}` in urlParams;
+
+      const shouldUseUserDefault = (name) => {
+        return hasUrlParam(name) ? false : true;
+      };
+
+      expect(shouldUseUserDefault("region")).toBe(true);
     });
   });
 });

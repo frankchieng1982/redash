@@ -284,6 +284,14 @@ Dashboard.prototype.unfavorite = function unfavorite() {
   return Dashboard.unfavorite(this);
 };
 
+Dashboard.prototype.clearParametersCache = function clearParametersCache() {
+  _.each(this.widgets, (widget) => {
+    if (widget.getQuery()) {
+      widget.getQuery().$parameters = null;
+    }
+  });
+};
+
 Dashboard.prototype.getUrl = function getUrl() {
   return urlForDashboard(this);
 };

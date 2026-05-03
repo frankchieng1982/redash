@@ -1,5 +1,5 @@
 import { useState, useEffect, useMemo, useCallback, useRef } from "react";
-import { isEmpty, includes, compact, map, has, pick, keys, extend, every, get, omitBy, isNil } from "lodash";
+import { isEmpty, includes, compact, map, has, pick, keys, extend, every, get, omitBy, isNil, some, forEach } from "lodash";
 import notification from "@/services/notification";
 import location from "@/services/location";
 import url from "@/services/url";
@@ -202,6 +202,11 @@ function useDashboard(dashboardData) {
   }, [dashboard.id]);
 
   const saveUserDefaultParameters = useCallback(() => {
+    const hasPendingValues = some(globalParameters, "hasPendingValue");
+    if (hasPendingValues) {
+      forEach(globalParameters, (p) => p.applyPendingValue());
+    }
+
     const parameters = Object.fromEntries(
       map(globalParameters, (p) => [p.name, p.value])
     );
@@ -227,6 +232,7 @@ function useDashboard(dashboardData) {
         setUserDefaults({});
         setHasUserDefaults(false);
         clearDashboardUrlParams();
+        dashboard.clearParametersCache();
         setDashboard((currentDashboard) => extend({}, currentDashboard));
         return loadDashboard(true);
       })
@@ -239,7 +245,7 @@ function useDashboard(dashboardData) {
         notification.error("Failed to restore default parameters.");
         throw error;
       });
-  }, [dashboard.id, loadDashboard]);
+  }, [dashboard, loadDashboard]);
 
   const archiveDashboard = useCallback(() => {
     recordEvent("archive", "dashboard", dashboard.id);
