@@ -40,7 +40,12 @@ function useDashboard(dashboardData) {
   const [filters, setFilters] = useState([]);
   const [refreshing, setRefreshing] = useState(false);
   const [gridDisabled, setGridDisabled] = useState(false);
-  const globalParameters = useMemo(() => dashboard.getParametersDefs(), [dashboard]);
+  const [userDefaults, setUserDefaults] = useState({});
+  const [hasUserDefaults, setHasUserDefaults] = useState(false);
+  const globalParameters = useMemo(
+    () => dashboard.getParametersDefs(userDefaults),
+    [dashboard, userDefaults]
+  );
   const canEditDashboard = !dashboard.is_archived && policy.canEdit(dashboard);
   const isDashboardOwnerOrAdmin = useMemo(
     () =>
@@ -169,6 +174,67 @@ function useDashboard(dashboardData) {
     });
   }, [globalParameters, updateDashboard]);
 
+  const loadUserDefaults = useCallback(() => {
+    return Dashboard.getUserDefaults({ id: dashboard.id })
+      .then((response) => {
+        const params = response.data?.parameters || {};
+        setUserDefaults(params);
+        setHasUserDefaults(!isEmpty(params));
+        return params;
+      })
+      .catch((error) => {
+        console.error("Failed to load user defaults:", error);
+        setUserDefaults({});
+        setHasUserDefaults(false);
+        return {};
+      });
+  }, [dashboard.id]);
+
+  const saveUserDefaultParameters = useCallback(() => {
+    const parameters = Object.fromEntries(
+      map(globalParameters, (p) => [p.name, p.value])
+    );
+
+    return Dashboard.saveUserDefaults({ id: dashboard.id, parameters })
+      .then((response) => {
+        setUserDefaults(parameters);
+        setHasUserDefaults(true);
+        recordEvent("save_user_defaults", "dashboard", dashboard.id);
+        notification.success("Default parameters saved successfully.");
+        return response.data;
+      })
+      .catch((error) => {
+        console.error("Failed to save user defaults:", error);
+        notification.error("Failed to save default parameters.");
+        throw error;
+      });
+  }, [globalParameters, dashboard.id]);
+
+  const clearUserDefaultParameters = useCallback(() => {
+    return Dashboard.clearUserDefaults({ id: dashboard.id })
+      .then(() => {
+        setUserDefaults({});
+        setHasUserDefaults(false);
+        recordEvent("clear_user_defaults", "dashboard", dashboard.id);
+        notification.success("Default parameters restored to system defaults.");
+      })
+      .catch((error) => {
+        console.error("Failed to clear user defaults:", error);
+        notification.error("Failed to restore default parameters.");
+        throw error;
+      });
+  }, [dashboard.id]);
+
+  const applyUserDefaultParameters = useCallback(() => {
+    if (!hasUserDefaults || isEmpty(userDefaults)) {
+      return;
+    }
+
+    setDashboard((currentDashboard) => extend({}, currentDashboard));
+    loadDashboard(true);
+    recordEvent("apply_user_defaults", "dashboard", dashboard.id);
+  }, [hasUserDefaults, userDefaults, loadDashboard, dashboard.id]);
+
   const archiveDashboard = useCallback(() => {
     recordEvent("archive", "dashboard", dashboard.id);
     Dashboard.delete(dashboard).then((updatedDashboard) =>
@@ -222,6 +288,7 @@ function useDashboard(dashboardData) {
   useEffect(() => {
     setDashboard(dashboardData);
     loadDashboard();
+    loadUserDefaults();
   }, [dashboardData]); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
@@ -264,6 +331,10 @@ function useDashboard(dashboardData) {
     managePermissions,
     isDuplicating,
     duplicateDashboard,
+    hasUserDefaults,
+    saveUserDefaultParameters,
+    clearUserDefaultParameters,
+    applyUserDefaultParameters,
   };
 }
 

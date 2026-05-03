@@ -87,6 +87,9 @@ function DashboardComponent(props) {
     refreshWidget,
     editingLayout,
     setGridDisabled,
+    hasUserDefaults,
+    saveUserDefaultParameters,
+    clearUserDefaultParameters,
   } = dashboardConfiguration;
 
   const [pageContainer, setPageContainer] = useState(null);
@@ -136,6 +139,9 @@ function DashboardComponent(props) {
             onValuesChange={refreshDashboard}
             sortable={editingLayout}
             onParametersEdit={onParametersEdit}
+            hasUserDefaults={hasUserDefaults}
+            onSaveDefaults={saveUserDefaultParameters}
+            onRestoreDefaults={clearUserDefaultParameters}
           />
         </div>
       )}
