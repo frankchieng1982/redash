@@ -1,5 +1,5 @@
 import { useState, useEffect, useMemo, useCallback, useRef } from "react";
-import { isEmpty, includes, compact, map, has, pick, keys, extend, every, get } from "lodash";
+import { isEmpty, includes, compact, map, has, pick, keys, extend, every, get, omitBy, isNil } from "lodash";
 import notification from "@/services/notification";
 import location from "@/services/location";
 import url from "@/services/url";
@@ -33,6 +33,14 @@ function getAffectedWidgets(widgets, updatedParameters = []) {
           )
       )
     : widgets;
+}
+
+function clearDashboardUrlParams() {
+  const paramKeys = Object.keys(location.search).filter((key) => key.startsWith("p_"));
+  if (paramKeys.length > 0) {
+    const clearParams = Object.fromEntries(paramKeys.map((key) => [key, null]));
+    location.setSearch(clearParams, true);
+  }
 }
 
 function useDashboard(dashboardData) {
@@ -174,19 +182,22 @@ function useDashboard(dashboardData) {
     });
   }, [globalParameters, updateDashboard]);
 
+  const [initialLoadComplete, setInitialLoadComplete] = useState(false);
+
   const loadUserDefaults = useCallback(() => {
     return Dashboard.getUserDefaults({ id: dashboard.id })
       .then((response) => {
         const params = response.data?.parameters || {};
+        const hasDefaults = !isEmpty(params);
         setUserDefaults(params);
-        setHasUserDefaults(!isEmpty(params));
-        return params;
+        setHasUserDefaults(hasDefaults);
+        return { params, hasDefaults };
       })
       .catch((error) => {
         console.error("Failed to load user defaults:", error);
         setUserDefaults({});
         setHasUserDefaults(false);
-        return {};
+        return { params: {}, hasDefaults: false };
       });
   }, [dashboard.id]);
 
@@ -215,6 +226,11 @@ function useDashboard(dashboardData) {
       .then(() => {
         setUserDefaults({});
         setHasUserDefaults(false);
+        clearDashboardUrlParams();
+        setDashboard((currentDashboard) => extend({}, currentDashboard));
+        return loadDashboard(true);
+      })
+      .then(() => {
         recordEvent("clear_user_defaults", "dashboard", dashboard.id);
         notification.success("Default parameters restored to system defaults.");
       })
@@ -223,17 +239,7 @@ function useDashboard(dashboardData) {
         notification.error("Failed to restore default parameters.");
         throw error;
       });
-  }, [dashboard.id]);
-
-  const applyUserDefaultParameters = useCallback(() => {
-    if (!hasUserDefaults || isEmpty(userDefaults)) {
-      return;
-    }
-
-    setDashboard((currentDashboard) => extend({}, currentDashboard));
-    loadDashboard(true);
-    recordEvent("apply_user_defaults", "dashboard", dashboard.id);
-  }, [hasUserDefaults, userDefaults, loadDashboard, dashboard.id]);
+  }, [dashboard.id, loadDashboard]);
 
   const archiveDashboard = useCallback(() => {
     recordEvent("archive", "dashboard", dashboard.id);
@@ -287,8 +293,16 @@ function useDashboard(dashboardData) {
 
   useEffect(() => {
     setDashboard(dashboardData);
-    loadDashboard();
-    loadUserDefaults();
+    setInitialLoadComplete(false);
+
+    loadUserDefaults().then(({ params, hasDefaults }) => {
+      if (hasDefaults) {
+        dashboardData.getParametersDefs(params);
+      }
+      loadDashboard(hasDefaults).then(() => {
+        setInitialLoadComplete(true);
+      });
+    });
   }, [dashboardData]); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
@@ -334,7 +348,6 @@ function useDashboard(dashboardData) {
     hasUserDefaults,
     saveUserDefaultParameters,
     clearUserDefaultParameters,
-    applyUserDefaultParameters,
   };
 }
 
