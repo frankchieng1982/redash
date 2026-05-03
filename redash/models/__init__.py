@@ -1517,6 +1517,68 @@ class QuerySnippet(TimestampMixin, db.Model, BelongsToOrgMixin):
         return d
 
 
+@generic_repr("id", "dashboard_id", "user_id", "org_id")
+class DashboardUserDefaults(TimestampMixin, BelongsToOrgMixin, db.Model):
+    id = primary_key("DashboardUserDefaults")
+    org_id = Column(key_type("Organization"), db.ForeignKey("organizations.id"))
+    org = db.relationship(Organization)
+
+    dashboard_id = Column(key_type("Dashboard"), db.ForeignKey("dashboards.id"), nullable=False)
+    dashboard = db.relationship(Dashboard)
+
+    user_id = Column(key_type("User"), db.ForeignKey("users.id"), nullable=False)
+    user = db.relationship(User)
+
+    parameters = Column(MutableDict.as_mutable(JSONB), default={})
+
+    __tablename__ = "dashboard_user_defaults"
+    __table_args__ = (
+        UniqueConstraint("dashboard_id", "user_id", name="unique_dashboard_user_defaults"),
+        db.Index("dashboard_user_defaults_dashboard_id_user_id", "dashboard_id", "user_id"),
+    )
+
+    @classmethod
+    def get_by_dashboard_and_user(cls, dashboard, user):
+        return cls.query.filter(
+            cls.dashboard_id == dashboard.id,
+            cls.user_id == user.id,
+            cls.org_id == user.org_id,
+        ).first()
+
+    @classmethod
+    def set_defaults(cls, dashboard, user, parameters):
+        defaults = cls.get_by_dashboard_and_user(dashboard, user)
+        if defaults is None:
+            defaults = cls(
+                org=user.org,
+                dashboard=dashboard,
+                user=user,
+                parameters=parameters,
+            )
+            db.session.add(defaults)
+        else:
+            defaults.parameters = parameters
+        db.session.commit()
+        return defaults
+
+    @classmethod
+    def clear_defaults(cls, dashboard, user):
+        defaults = cls.get_by_dashboard_and_user(dashboard, user)
+        if defaults:
+            db.session.delete(defaults)
+            db.session.commit()
+
+    def to_dict(self):
+        return {
+            "id": self.id,
+            "dashboard_id": self.dashboard_id,
+            "user_id": self.user_id,
+            "parameters": self.parameters,
+            "updated_at": self.updated_at.isoformat() if self.updated_at else None,
+            "created_at": self.created_at.isoformat() if self.created_at else None,
+        }
+
+
 def init_db():
     default_org = Organization(name="Default", slug="default", settings={})
     admin_group = Group(

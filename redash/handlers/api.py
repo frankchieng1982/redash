@@ -21,6 +21,7 @@ from redash.handlers.dashboards import (
     MyDashboardsResource,
     PublicDashboardResource,
 )
+from redash.handlers.dashboard_user_defaults import DashboardUserDefaultsResource
 from redash.handlers.data_sources import (
     DataSourceListResource,
     DataSourcePauseResource,
@@ -142,6 +143,12 @@ api.add_org_resource(
     DashboardShareResource,
     "/api/dashboards/<dashboard_id>/share",
     endpoint="dashboard_share",
+)
+
+api.add_org_resource(
+    DashboardUserDefaultsResource,
+    "/api/dashboards/<dashboard_id>/defaults",
+    endpoint="dashboard_user_defaults",
 )
 
 api.add_org_resource(DataSourceTypeListResource, "/api/data_sources/types", endpoint="data_source_types")

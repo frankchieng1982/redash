@@ -1,5 +1,5 @@
 import { useState, useEffect, useMemo, useCallback, useRef } from "react";
-import { isEmpty, includes, compact, map, has, pick, keys, extend, every, get } from "lodash";
+import { isEmpty, includes, compact, map, has, pick, keys, extend, every, get, omitBy, isNil, some, forEach } from "lodash";
 import notification from "@/services/notification";
 import location from "@/services/location";
 import url from "@/services/url";
@@ -35,12 +35,25 @@ function getAffectedWidgets(widgets, updatedParameters = []) {
     : widgets;
 }
 
+function clearDashboardUrlParams() {
+  const paramKeys = Object.keys(location.search).filter((key) => key.startsWith("p_"));
+  if (paramKeys.length > 0) {
+    const clearParams = Object.fromEntries(paramKeys.map((key) => [key, null]));
+    location.setSearch(clearParams, true);
+  }
+}
+
 function useDashboard(dashboardData) {
   const [dashboard, setDashboard] = useState(dashboardData);
   const [filters, setFilters] = useState([]);
   const [refreshing, setRefreshing] = useState(false);
   const [gridDisabled, setGridDisabled] = useState(false);
-  const globalParameters = useMemo(() => dashboard.getParametersDefs(), [dashboard]);
+  const [userDefaults, setUserDefaults] = useState({});
+  const [hasUserDefaults, setHasUserDefaults] = useState(false);
+  const globalParameters = useMemo(
+    () => dashboard.getParametersDefs(userDefaults),
+    [dashboard, userDefaults]
+  );
   const canEditDashboard = !dashboard.is_archived && policy.canEdit(dashboard);
   const isDashboardOwnerOrAdmin = useMemo(
     () =>
@@ -169,6 +182,71 @@ function useDashboard(dashboardData) {
     });
   }, [globalParameters, updateDashboard]);
 
+  const [initialLoadComplete, setInitialLoadComplete] = useState(false);
+
+  const loadUserDefaults = useCallback(() => {
+    return Dashboard.getUserDefaults({ id: dashboard.id })
+      .then((response) => {
+        const params = response.data?.parameters || {};
+        const hasDefaults = !isEmpty(params);
+        setUserDefaults(params);
+        setHasUserDefaults(hasDefaults);
+        return { params, hasDefaults };
+      })
+      .catch((error) => {
+        console.error("Failed to load user defaults:", error);
+        setUserDefaults({});
+        setHasUserDefaults(false);
+        return { params: {}, hasDefaults: false };
+      });
+  }, [dashboard.id]);
+
+  const saveUserDefaultParameters = useCallback(() => {
+    const hasPendingValues = some(globalParameters, "hasPendingValue");
+    if (hasPendingValues) {
+      forEach(globalParameters, (p) => p.applyPendingValue());
+    }
+
+    const parameters = Object.fromEntries(
+      map(globalParameters, (p) => [p.name, p.value])
+    );
+
+    return Dashboard.saveUserDefaults({ id: dashboard.id, parameters })
+      .then((response) => {
+        setUserDefaults(parameters);
+        setHasUserDefaults(true);
+        recordEvent("save_user_defaults", "dashboard", dashboard.id);
+        notification.success("Default parameters saved successfully.");
+        return response.data;
+      })
+      .catch((error) => {
+        console.error("Failed to save user defaults:", error);
+        notification.error("Failed to save default parameters.");
+        throw error;
+      });
+  }, [globalParameters, dashboard.id]);
+
+  const clearUserDefaultParameters = useCallback(() => {
+    return Dashboard.clearUserDefaults({ id: dashboard.id })
+      .then(() => {
+        setUserDefaults({});
+        setHasUserDefaults(false);
+        clearDashboardUrlParams();
+        dashboard.clearParametersCache();
+        setDashboard((currentDashboard) => extend({}, currentDashboard));
+        return loadDashboard(true);
+      })
+      .then(() => {
+        recordEvent("clear_user_defaults", "dashboard", dashboard.id);
+        notification.success("Default parameters restored to system defaults.");
+      })
+      .catch((error) => {
+        console.error("Failed to clear user defaults:", error);
+        notification.error("Failed to restore default parameters.");
+        throw error;
+      });
+  }, [dashboard, loadDashboard]);
+
   const archiveDashboard = useCallback(() => {
     recordEvent("archive", "dashboard", dashboard.id);
     Dashboard.delete(dashboard).then((updatedDashboard) =>
@@ -221,7 +299,16 @@ function useDashboard(dashboardData) {
 
   useEffect(() => {
     setDashboard(dashboardData);
-    loadDashboard();
+    setInitialLoadComplete(false);
+
+    loadUserDefaults().then(({ params, hasDefaults }) => {
+      if (hasDefaults) {
+        dashboardData.getParametersDefs(params);
+      }
+      loadDashboard(hasDefaults).then(() => {
+        setInitialLoadComplete(true);
+      });
+    });
   }, [dashboardData]); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
@@ -264,6 +351,9 @@ function useDashboard(dashboardData) {
     managePermissions,
     isDuplicating,
     duplicateDashboard,
+    hasUserDefaults,
+    saveUserDefaultParameters,
+    clearUserDefaultParameters,
   };
 }
 

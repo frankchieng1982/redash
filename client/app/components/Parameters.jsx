@@ -30,6 +30,9 @@ export default class Parameters extends React.Component {
     onPendingValuesChange: PropTypes.func,
     onParametersEdit: PropTypes.func,
     appendSortableToParent: PropTypes.bool,
+    hasUserDefaults: PropTypes.bool,
+    onSaveDefaults: PropTypes.func,
+    onRestoreDefaults: PropTypes.func,
   };
 
   static defaultProps = {
@@ -41,6 +44,9 @@ export default class Parameters extends React.Component {
     onPendingValuesChange: () => {},
     onParametersEdit: () => {},
     appendSortableToParent: true,
+    hasUserDefaults: false,
+    onSaveDefaults: null,
+    onRestoreDefaults: null,
   };
 
   toCamelCase = (str) => {
@@ -169,40 +175,78 @@ export default class Parameters extends React.Component {
     );
   }
 
+  renderDefaultsActions() {
+    const { hasUserDefaults, onSaveDefaults, onRestoreDefaults } = this.props;
+
+    if (!onSaveDefaults && !onRestoreDefaults) {
+      return null;
+    }
+
+    return (
+      <div className="parameter-defaults-actions">
+        {onSaveDefaults && (
+          <PlainButton
+            className="btn btn-default btn-xs m-r-5"
+            onClick={onSaveDefaults}
+            data-test="SaveDefaultsButton"
+            type="button"
+          >
+            <i className="fa fa-save m-r-5" aria-hidden="true" />
+            Save as My Defaults
+          </PlainButton>
+        )}
+        {hasUserDefaults && onRestoreDefaults && (
+          <PlainButton
+            className="btn btn-default btn-xs"
+            onClick={onRestoreDefaults}
+            data-test="RestoreDefaultsButton"
+            type="button"
+          >
+            <i className="fa fa-undo m-r-5" aria-hidden="true" />
+            Restore System Defaults
+          </PlainButton>
+        )}
+      </div>
+    );
+  }
+
   render() {
     const { parameters } = this.state;
     const { sortable, appendSortableToParent } = this.props;
     const dirtyParamCount = size(filter(parameters, "hasPendingValue"));
     return (
-      <SortableContainer
-        disabled={!sortable}
-        axis="xy"
-        useDragHandle
-        lockToContainerEdges
-        helperClass="parameter-dragged"
-        helperContainer={(containerEl) => (appendSortableToParent ? containerEl : document.body)}
-        updateBeforeSortStart={this.onBeforeSortStart}
-        onSortEnd={this.moveParameter}
-        containerProps={{
-          className: "parameter-container",
-          onKeyDown: dirtyParamCount ? this.handleKeyDown : null,
-        }}
-      >
-        {parameters &&
-          parameters.map((param, index) => (
-            <SortableElement key={param.name} index={index}>
-              <div
-                className="parameter-block"
-                data-editable={sortable || null}
-                data-test={`ParameterBlock-${param.name}`}
-              >
-                {sortable && <DragHandle data-test={`DragHandle-${param.name}`} />}
-                {this.renderParameter(param, index)}
-              </div>
-            </SortableElement>
-          ))}
-        <ParameterApplyButton onClick={this.applyChanges} paramCount={dirtyParamCount} />
-      </SortableContainer>
+      <div>
+        <SortableContainer
+          disabled={!sortable}
+          axis="xy"
+          useDragHandle
+          lockToContainerEdges
+          helperClass="parameter-dragged"
+          helperContainer={(containerEl) => (appendSortableToParent ? containerEl : document.body)}
+          updateBeforeSortStart={this.onBeforeSortStart}
+          onSortEnd={this.moveParameter}
+          containerProps={{
+            className: "parameter-container",
+            onKeyDown: dirtyParamCount ? this.handleKeyDown : null,
+          }}
+        >
+          {parameters &&
+            parameters.map((param, index) => (
+              <SortableElement key={param.name} index={index}>
+                <div
+                  className="parameter-block"
+                  data-editable={sortable || null}
+                  data-test={`ParameterBlock-${param.name}`}
+                >
+                  {sortable && <DragHandle data-test={`DragHandle-${param.name}`} />}
+                  {this.renderParameter(param, index)}
+                </div>
+              </SortableElement>
+            ))}
+          <ParameterApplyButton onClick={this.applyChanges} paramCount={dirtyParamCount} />
+        </SortableContainer>
+        {this.renderDefaultsActions()}
+      </div>
     );
   }
 }
